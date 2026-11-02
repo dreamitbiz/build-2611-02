@@ -21,3 +21,10 @@
 PDF 읽기는 pdf.js 모듈을 불러오므로 웹 주소(배포 사이트나 로컬 서버)로 열어야 합니다. 파일을 더블클릭해 열면 엑셀·CSV 만 됩니다.
 
 예제 데이터는 실제 사내 데이터가 아닙니다.
+
+## 기획서 · 버전
+
+- 사이트 「기획서」 페이지: https://aebonlee.github.io/build-2611-02/plan.html — 워드 판 내려받기
+- 워드 판: `docs/기획서/build-2611-02_WangJeon_엑셀PDF문서정리_기획서_v<버전>.docx` (버전마다 남김)
+- 원본: `docs/plan.json` → 생성기 `build-2611-00/tools/plandoc/make_plan.py` 로 워드·그림·plan.html·CHANGELOG.md 를 다시 만든다
+- 버전을 올릴 때: `plan.json` 의 `version` 을 바꾸고 `versions` 맨 앞에 바뀐 점을 적은 뒤 생성기를 다시 돌린다
