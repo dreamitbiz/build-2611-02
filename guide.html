@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>사용법 — 엑셀·PDF 문서 정리</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<nav class="topnav" aria-label="주요 메뉴">
+  <div class="topnav-inner">
+    <a class="topnav-brand" href="index.html">엑셀·PDF 문서 정리 <small>build-2611-02 · 기획 Wang Jeon</small></a>
+    <ul class="topnav-links">
+      <li><a href="index.html">정리하기</a></li>
+      <li><a href="guide.html" class="active" aria-current="page">사용법</a></li>
+    </ul>
+  </div>
+</nav>
+<header class="hero"><div class="wrap">
+  <div class="eyebrow">사용법</div>
+  <h1>양식이 달라도 같은 표로 모읍니다</h1>
+  <p>목표 표 구조를 한 번 정하고, 파일마다 열 짝짓기를 확인해 확정합니다. 읽기와 정리는 전부 이 브라우저 안에서 끝나고 파일은 어디로도 올라가지 않습니다.</p>
+</div></header>
+<main><div class="wrap">
+<div class="card">
+  <h2 style="margin-top:0">1. 순서</h2>
+  <ol style="margin-left:20px">
+    <li>목표 표 구조를 정합니다. 화면에서 고치거나, 첫 줄에 열 이름을 적은 양식 엑셀을 올립니다. 둘째 줄에 <code>글자</code>·<code>숫자</code>·<code>날짜</code>·<code>코드</code> 를 적으면 형식이 됩니다.</li>
+    <li>정리할 엑셀·CSV·PDF 를 올립니다. 시트마다, PDF 는 쪽마다 표 하나로 읽습니다.</li>
+    <li>표를 하나씩 눌러 짝짓기를 확인합니다. 틀린 짝은 고르는 칸에서 바꿉니다.</li>
+    <li>「이 표 확정」을 누릅니다. 확정한 표만 결과에 모입니다.</li>
+    <li>결과를 엑셀이나 CSV 로 내려받습니다.</li>
+  </ol>
+</div>
+<div class="card">
+  <h2 style="margin-top:0">2. 표를 읽는 방식</h2>
+  <div class="tablewrap"><table>
+    <thead><tr><th>상황</th><th>처리</th></tr></thead>
+    <tbody>
+      <tr><td>여러 시트</td><td>시트마다 따로 읽고, 짝짓기도 시트마다 따로 정합니다.</td></tr>
+      <tr><td>병합 셀</td><td>병합 범위 전체에 왼쪽 위 값을 채웁니다. 채운 값은 「병합 채움」으로 표시합니다.</td></tr>
+      <tr><td>머리글이 두 줄</td><td>머리글에서 시작한 병합이 아랫줄까지 내려오거나 가로 병합이 있으면 아랫줄도 머리글로 봅니다. 「규격 / 재질」은 「규격 재질」이 됩니다. <code>(EA)</code> <code>(원)</code> 같은 단위 줄도 머리글에 붙습니다.</td></tr>
+      <tr><td>제목·업체 정보</td><td>머리글 위의 「업체명 : 가람정밀」 같은 줄은 문서 정보로 읽어, 열처럼 짝지을 수 있습니다.</td></tr>
+      <tr><td>합계·메모 줄</td><td>합계·소계 줄, 값이 한 칸뿐인 줄, 머리글이 반복된 줄은 버리고 사유를 보여 줍니다.</td></tr>
+      <tr><td>PDF</td><td>글자의 좌표로 줄과 칸을 나눕니다. 칸이 가장 많은 줄(대개 머리글)을 열 기준으로 삼습니다. 스캔한 그림 PDF 는 글자가 없어 읽지 못합니다.</td></tr>
+    </tbody>
+  </table></div>
+  <p class="sub" style="margin-top:10px">자동으로 찾은 머리글이 틀리면 「머리글 시작 행」과 「줄 수」를 직접 정하고 다시 읽습니다.</p>
+</div>
+<div class="card">
+  <h2 style="margin-top:0">3. 짝짓기 제안의 근거</h2>
+  <p>열 이름과 값 모양을 함께 봅니다.
+  이름이 같으면 가장 높고, 같은 뜻 낱말(예: Part No.·자재코드 = 품번, Q'ty·발주수량 = 수량)이 다음입니다.
+  괄호 안 단위는 이름 비교에서 뺍니다.
+  값 모양이 목표 형식과 맞지 않으면(숫자 열에 글자가 들어 있으면) 점수를 깎습니다.</p>
+  <p>점수가 높은 짝부터 차례로 묶고, 한 원본 열은 한 목표 열에만 씁니다. 신뢰 「낮음」이나 빈 짝은 꼭 눈으로 확인하세요.</p>
+  <p>AI 연결은 선택입니다. 키를 넣으면 열 이름과 예시 값 3개만 보내 짝을 묻고, 답은 「AI 초안 — 검토 필요」로 표시합니다. 표에 없는 열을 말한 답은 버립니다.</p>
+</div>
+<div class="card">
+  <h2 style="margin-top:0">4. 값 출처 표시</h2>
+  <p>문서에 적힌 값과 도구가 만든 값은 신뢰도가 다릅니다. 결과 표와 엑셀의 「값출처」 시트에 구분해 남깁니다.</p>
+  <ul style="margin-left:20px">
+    <li>표시 없음 — 문서에 적힌 값 그대로</li>
+    <li>병합 채움 — 병합 범위를 풀어 채운 값</li>
+    <li>형식 변환 — 「1,250」을 1250 으로, 「26.11.20」을 2026-11-20 으로 바꾼 값</li>
+    <li>문서 정보 · 시트·파일 이름 · 직접 입력 — 표 밖에서 가져온 값</li>
+    <li>계산 — 금액이 비어 있어 수량 × 단가로 채운 값</li>
+  </ul>
+  <p>금액이 수량 × 단가와 다르거나, 필수 값이 비었거나, 숫자·날짜로 읽지 못한 값은 「확인할 것」에 나옵니다. 읽지 못한 값은 지우지 않고 원래 글자로 둡니다.</p>
+</div>
+<div class="card">
+  <h2 style="margin-top:0">5. 짝짓기 규칙 저장</h2>
+  <p>표를 확정하면 열 이름 기준으로 짝짓기 규칙을 저장합니다. 다음에 열 이름이 60% 이상 겹치는 표를 올리면 그 규칙을 그대로 씁니다.
+  규칙은 이 브라우저에만 저장되므로, 다른 PC 에서 쓰려면 JSON 으로 내보내고 불러옵니다.</p>
+</div>
+<div class="card">
+  <h2 style="margin-top:0">6. 이번 판에서 하지 않는 것</h2>
+  <ul style="margin-left:20px">
+    <li>데이터베이스 자동 등록 — 결과는 엑셀·CSV 로 내려받아 등록합니다.</li>
+    <li>스캔 이미지 PDF·그림 속 표 읽기(OCR).</li>
+  </ul>
+</div>
+</div></main>
+<footer><div class="wrap">생성형 AI 업무자동화 전문가과정 2차수 · 프로젝트 02 · 기획 Wang Jeon · 예제 데이터는 실제 사내 데이터가 아닙니다.</div></footer>
+</body>
+</html>
