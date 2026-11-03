@@ -12,13 +12,32 @@
 | 파일 | 역할 |
 |---|---|
 | `js/engine.js` | 판정 엔진(병합 채우기·머리글·PDF 좌표·짝짓기·변환·결과·규칙) — 판정은 전부 여기 |
-| `js/app.js` | 화면 |
+| `js/app.js` | 화면(표 정리) |
+| `folder.html` · `js/folder.js` | 화면(폴더 분류, v1.1) |
+| `js/classify.js` | 폴더 분류·추출 판정(종류 점수·미분류·확인 필요·조건 추출·엑셀) — v1.1 |
+| `rules/doc-types.json` | 분류 규칙 파일 — 웹 화면과 로컬 스크립트가 같이 씀 |
+| `tools/folder-run.mjs` | 폴더 분류 로컬 스크립트(node, npm 설치 없음, PDF 포함) |
+| `tools/read-node.mjs` · `tools/make-samples.mjs` | node 파일 읽기 · 예제 폴더 만들기 |
+| `samples/` | 예제 폴더(가짜 업체 9개 파일) |
+| `AGENTS.md` | Codex 작업 지시서 |
 | `test/logic.test.js` | 판정 규칙 테스트 `node test/logic.test.js` |
 | `test/smoke.browser.js` | 화면 연기 테스트(playwright, PDF 포함) |
 | `lib/` | SheetJS · pdf.js(+cmaps) 동봉 |
 | `CLAUDE.md` | 작업 지시서 + 기획서 원문 |
 
 PDF 읽기는 pdf.js 모듈을 불러오므로 웹 주소(배포 사이트나 로컬 서버)로 열어야 합니다. 파일을 더블클릭해 열면 엑셀·CSV 만 됩니다.
+
+## 폴더 분류·추출 (v1.1)
+
+**https://aebonlee.github.io/build-2611-02/folder.html** — 폴더를 통째로 올리면 안의 엑셀·PDF 를 규칙(파일 이름·머리글·본문 낱말, 가중치)으로 문서 종류별로 나누고, 종류마다 정한 항목 중 추출 조건에 맞는 행만 뽑아 엑셀(분류표 + 종류별 시트)로 저장합니다.
+근거(어떤 규칙이 몇 점)를 함께 보이고, 어느 종류에도 못 미치면 「미분류」, 두 종류가 가까우면 「확인 필요」로 남겨 사람이 고릅니다.
+
+Codex 는 웹페이지 안에서 돌지 않으므로, 같은 엔진·같은 규칙 파일을 쓰는 로컬 스크립트와 작업 지시서(`AGENTS.md`)를 함께 둡니다.
+
+```sh
+node tools/folder-run.mjs samples                       # 예제 폴더
+node tools/folder-run.mjs <폴더> --rules rules/doc-types.json --out 결과.xlsx --processed processed.json
+```
 
 예제 데이터는 실제 사내 데이터가 아닙니다.
 

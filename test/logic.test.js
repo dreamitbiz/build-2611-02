@@ -134,5 +134,152 @@ eq([ar.map['규격'].src, ar.dropped.length], ['', 1], '표에 없는 열을 말
 eq(ar.map['품번'].by, 'ai', 'AI 제안은 ai 로 표시(검토 필요)');
 ok(T.aiPrompt(B1, tg).user.indexOf('3850000') >= 0 && T.aiPrompt(B1, tg).user.indexOf('BSK-12') < 0, 'AI 에는 열마다 예시 3개만 보낸다');
 
+
+/* ================= v1.1 폴더 분류·추출 (js/classify.js) ================= */
+var C = require('../js/classify.js'), fs = require('fs'), path = require('path'), cp = require('child_process'), os = require('os');
+var ROOT = path.join(__dirname, '..');
+var v10 = passed + failed;
+
+/* ---- 규칙 파일 ---- */
+var fileRules = JSON.parse(fs.readFileSync(path.join(ROOT, 'rules/doc-types.json'), 'utf8'));
+eq(fileRules, C.DEFAULT_RULES, 'rules/doc-types.json 과 화면 기본 규칙이 같다(웹·스크립트가 같은 규칙)');
+ok(C.checkRules(fileRules).ok, '기본 규칙 파일은 검사를 통과한다');
+eq(JSON.parse(C.rulesToJSON(C.DEFAULT_RULES)), C.DEFAULT_RULES, '규칙 JSON 내려받기 → 올리기 왕복이 같다');
+var bad = C.defaultRules();
+bad.types[1].id = 'quote';
+bad.types[0].conditions.push({ field: '없는항목', op: '>=', value: 1 });
+bad.types[2].conditions[0].op = 'like';
+bad.types[2].match.fileName.push({ re: '([', weight: 1 });
+var bc = C.checkRules(bad);
+eq([bc.ok, bc.errors.length], [false, 4], '틀린 곳(겹친 id·없는 항목·모르는 비교·틀린 정규식)을 모두 알려 준다');
+ok(/겹칩니다/.test(bc.errors[1] + bc.errors[0] + bc.errors[2] + bc.errors[3]), '겹친 id 를 짚는다');
+eq(C.checkRules('{ "types": [').ok, false, 'JSON 이 깨지면 받지 않는다');
+var b2 = C.defaultRules(); b2.types[0].conditions = [{ field: '견적일', op: 'between', value: ['2026-10-01'] }];
+ok(!C.checkRules(b2).ok, 'between 은 두 값이 필요하다');
+
+/* ---- 예제 폴더를 실제 파일 모양으로 ---- */
+var SF = C.sampleFolder();
+function sampleDoc(f) { return C.docOf(f.path, f.sheets.map(function (s) { var g = roundtrip(s); return { name: s.name, grid: g.grid, merges: g.merges }; })); }
+var docs = SF.filter(function (f) { return f.sheets; }).map(sampleDoc);
+function byName(n) { return docs.filter(function (d) { return d.name.indexOf(n) >= 0; })[0]; }
+var R = C.defaultRules();
+eq(SF.length, 9, '예제 폴더 9개(xlsx 7 · pdf 1 · 메모 1)');
+eq(SF.map(function (f) { return C.isSupported(f.path); }).filter(Boolean).length, 8, '메모.txt 는 읽는 대상이 아니다');
+ok(!C.isSupported('a/~$견적.xlsx') && C.isSupported('a/b.PDF'), '엑셀 임시 파일(~$)은 건너뛰고 대문자 확장자는 받는다');
+eq([C.folderOf('2026-10/견적/a.xlsx'), C.baseName('2026-10/견적/a.xlsx')], ['2026-10/견적', 'a.xlsx'], '하위 폴더 경로와 파일 이름을 나눈다');
+
+/* ---- 분류 판정 ---- */
+var cG = C.classify(byName('가람정밀'), R);
+eq([cG.status, cG.type, cG.score], ['ok', 'quote', 11], '가람정밀 견적서 → 견적서 11점');
+eq(cG.hits.map(function (h) { return h.kind + ':' + h.word; }), ['fileName:견적', 'header:단가', 'body:견적서', 'body:견적일', 'body:부가세별도'], '근거: 어떤 규칙이 맞았는지 남긴다');
+ok(cG.hits.some(function (h) { return h.word === '견적서'; }), '본문 「견 적 서」(띄어 쓴 제목)도 「견적서」로 찾는다');
+eq(C.classify(byName('quotation'), R).type, 'quote', '영문 견적서(quotation) → 견적서');
+eq(C.classify(byName('한빛유압'), R).type, 'statement', '거래명세서 → 거래명세서');
+eq([C.classify(byName('새솔'), R).type, C.classify(byName('새솔'), R).score], ['statement', 6], '이름에 「명세」만 있어도 머리글 「입고일」·본문 낱말로 거래명세서');
+eq(C.classify(byName('동해실링'), R).type, 'inspection', '검사성적서 → 검사성적서');
+var cM = C.classify(byName('회의록'), R);
+eq([cM.status, cM.type], ['none', ''], '회의록 → 미분류(어느 종류에도 못 미침)');
+var cX = C.classify(byName('통합'), R);
+eq([cX.status, cX.score, cX.second.score], ['check', 7, 7], '견적·명세 통합 → 확인 필요(7점 대 7점)');
+ok(/차이 0점/.test(cX.why), '확인 필요 근거에 점수 차이를 적는다');
+var R2 = C.defaultRules(); R2.closeMargin = -1;
+eq(C.classify(byName('통합'), R2).status, 'ok', 'closeMargin 을 줄이면 확인 필요가 풀린다(규칙 파일로 조정)');
+var R5 = C.defaultRules(); R5.closeMargin = 0;
+eq(C.classify(byName('통합'), R5).status, 'check', '차이가 기준과 같으면(0점 · 기준 0점) 확인 필요 — 경계 포함');
+var R3 = C.defaultRules(); R3.types[1].minScore = 7;
+eq(C.classify(byName('새솔'), R3).status, 'none', '최소 점수를 올리면 6점 문서는 미분류');
+var R4 = C.defaultRules(); R4.types[0].match.fileName.push({ re: '_10\\d\\d\\.xlsx$', weight: 1 });
+eq(C.scoreType(byName('가람정밀'), R4.types[0]).score, 12, '정규식 규칙도 점수에 더한다');
+var once = C.docOf('견적.xlsx', [{ name: 's', grid: [['견적서 견적서 견적서', 'a'], ['품번', '품명']], merges: [] }]);
+eq(C.scoreType(once, R.types[0]).score, 7, '낱말 하나는 여러 번 나와도 한 번만 센다');
+
+/* ---- 뽑을 항목 짝짓기 (규칙 파일 aliases) ---- */
+var tS = byName('새솔').tables[0].table;
+eq(C.mapFields(tS, R.types[1].fields)['납품일'].src, 'c:입고일', 'aliases: 입고일 → 납품일');
+var tQ = byName('quotation').tables[0].table, mQ = C.mapFields(tQ, R.types[0].fields);
+eq([mQ['견적일'].src, mQ['공급업체'].src], ['m:Date', 'm:Vendor'], '머리글 위 「Date :」·「Vendor :」를 견적일·공급업체로');
+var mI = C.mapFields(byName('동해실링').tables[0].table, R.types[2].fields);
+eq(['검사항목', '측정값', '판정', '검사일'].map(function (k) { return mI[k].src; }), ['c:검사항목', 'c:측정값', 'c:판정', 'm:검사일'], '검사성적서 항목 짝짓기');
+
+/* ---- 추출 조건 ---- */
+eq(C.checkRow({ 금액: 300000 }, [{ field: '금액', op: '>=', value: 300000 }]).ok, true, '금액 ≥ 값: 경계값은 남긴다');
+eq(C.checkRow({ 금액: 299999 }, [{ field: '금액', op: '>=', value: 300000 }]).reasons.length, 1, '금액 ≥ 값: 모자라면 뺀다');
+eq(C.checkRow({ 금액: '1,250,000' }, [{ field: '금액', op: '>', value: 1000000 }]).ok, true, '글자로 적힌 숫자도 견준다');
+eq(C.checkRow({ 금액: '협의' }, [{ field: '금액', op: '>=', value: 1 }]).reasons[0], '금액 「협의」을 견줄 수 없음', '견줄 수 없는 값은 사유를 남기고 뺀다');
+var between = [{ field: '납품일', op: 'between', value: ['2026-10-01', '2026-10-31'] }];
+eq(['2026-10-01', '2026-10-31', '2026-09-30', '2026-11-01'].map(function (d) { return C.checkRow({ 납품일: d }, between).ok; }), [true, true, false, false], '날짜 기간: 양 끝 포함');
+eq(C.checkRow({ 판정: 'ng' }, [{ field: '판정', op: 'contains', value: ['NG', '불합격'] }]).ok, true, '낱말 포함(대소문자 무시, 목록 중 하나)');
+eq(C.checkRow({ 판정: '합격' }, [{ field: '판정', op: 'contains', value: ['NG', '불합격'] }]).ok, false, '「합격」은 「불합격」 조건에 걸리지 않는다');
+eq(C.checkRow({ 비고: '샘플' }, [{ field: '비고', op: 'notContains', value: '샘플' }]).ok, false, '낱말 없음 조건');
+eq(C.checkRow({ 품번: '' }, [{ field: '품번', op: 'notEmpty' }]).ok, false, '값 있음 조건');
+eq(C.checkRow({ 금액: 5, 품번: '' }, [{ field: '금액', op: '>', value: 1 }, { field: '품번', op: 'notEmpty' }]).reasons.length, 1, '조건은 모두 맞아야 남긴다(그리고)');
+eq(C.condText(between[0]), '납품일 2026-10-01 ~ 2026-10-31', '조건을 사람이 읽는 글로');
+
+/* ---- 문서 하나 추출 ---- */
+function counts(n, ti) { var e = C.extractDoc(byName(n), R.types[ti]); return [e.kept.length, e.dropped.length]; }
+eq(counts('가람정밀', 0), [4, 4], '가람정밀: 금액 ≥ 30만 4행 남김 · 4행 뺌(추가품목 시트 계산 금액 포함)');
+eq(counts('quotation', 0), [2, 1], '누리전장 견적: 2행 남김 · 1행 뺌');
+eq(counts('한빛유압', 1), [3, 1], '한빛유압 명세: 10월 납품 3행 · 11월 1행 뺌(합계 줄은 표에서 이미 버림)');
+eq(counts('새솔', 1), [3, 1], '새솔산업 명세: 9월 입고 1행 뺌');
+var eD = C.extractDoc(byName('동해실링'), R.types[2]);
+eq(eD.kept.map(function (r) { return r.values['품번'] + ':' + r.values['판정']; }), ['ORK-30:불합격', 'BSK-12:NG'], '검사성적서: 불합격·NG 행만 뽑는다');
+eq(eD.kept.map(function (r) { return r.marks['품번']; }), ['merge', 'merge'], '세로 병합된 품번은 「병합 채움」 표시(v1.0 값 출처 재사용)');
+var eG = C.extractDoc(byName('가람정밀'), R.types[0]);
+eq(eG.dropped.map(function (d) { return d.row.marks['금액']; }).filter(function (m) { return m === 'calc'; }).length, 3, '금액 열이 없는 시트는 수량×단가로 계산한 금액으로 조건을 본다');
+var eM = C.extractDoc(byName('회의록'), R.types[0]);
+eq([eM.kept.length, ((eM.skippedTables[0] || {}).reason || '').indexOf('필수 항목') === 0], [0, true], '필수 항목이 하나도 없는 표는 뽑지 않고 사유를 남긴다');
+
+/* ---- 폴더 전체 · 사람이 고르기 ---- */
+var RF = C.runFolder(docs, R);
+eq(RF.groups.map(function (g) { return g.items.length; }), [2, 2, 1], '종류별 묶음(xlsx 만: 견적 2 · 명세 2 · 성적서 1)');
+eq([RF.check.length, RF.none.length], [1, 1], '확인 필요 1 · 미분류 1 은 뽑지 않는다');
+var asg = {}; asg[byName('통합').path] = 'quote'; asg[byName('가람정밀').path] = '';
+var RA = C.runFolder(docs, R, asg);
+eq([RA.groups[0].items.length, RA.groups[0].kept], [2, 4], '확인 필요를 견적서로 고르면 뽑고(2행), 사람이 뺀 파일은 빠진다');
+eq(C.statusLabel(RA.none.filter(function (i) { return i.doc.name.indexOf('가람') === 0; })[0]), '사람이 뺌', '사람이 뺀 파일 표시');
+eq(RA.check.length, 0, '사람이 고른 파일은 확인 필요에서 빠진다');
+
+/* ---- 엑셀 ---- */
+var bk = C.exportBook(RF, R, [{ path: 'x/메모.txt', reason: '엑셀·CSV·PDF 가 아님' }]);
+eq(Object.keys(bk), ['분류표', '견적서', '거래명세서', '검사성적서', '뺀 행', '확인할것', '건너뛴 파일'], '엑셀: 분류표 + 종류별 시트 + 뺀 행 · 확인할것 · 건너뛴 파일');
+eq([bk['분류표'].length, bk['견적서'].length, bk['뺀 행'].length], [8, 7, 12], '분류표 7파일 · 견적서 6행 · 뺀 행 11개(+머리글)');
+eq(bk['분류표'][0], ['경로', '파일', '종류', '상태', '점수', '근거', '2순위', '뽑은 행', '뺀 행'], '분류표 칸: 파일·종류·점수·근거');
+var used = {}; eq([C.sheetName('a/b:c', used), C.sheetName('a/b:c', used)], ['a b c', 'a b c 2'], '시트 이름: 못 쓰는 글자를 바꾸고 겹치면 번호');
+
+/* ---- 이미 처리한 파일 ---- */
+var pr = C.markDone(null, RF, (function () { var m = {}; docs.forEach(function (d) { m[d.path] = { size: 10, mtime: 5 }; }); return m; })(), 'now');
+ok(C.alreadyDone(pr, docs[0].path, { size: 10, mtime: 5 }), '같은 경로·크기·시각이면 이미 처리함');
+ok(!C.alreadyDone(pr, docs[0].path, { size: 10, mtime: 6 }), '고친 시각이 바뀌면 다시 처리');
+
+/* ---- samples/ 의 실제 파일이 예제 정의와 같다 ---- */
+var same = SF.filter(function (f) { return f.sheets; }).every(function (f) {
+  var wb = XLSX.read(fs.readFileSync(path.join(ROOT, 'samples', f.path)), { type: 'buffer' });
+  return f.sheets.every(function (s) { return JSON.stringify(T.gridFromSheet(wb.Sheets[s.name]).grid) === JSON.stringify(s.aoa); });
+});
+ok(same, 'samples/ 엑셀 7개가 classify.js 예제 정의와 같다(tools/make-samples.mjs)');
+ok(Buffer.compare(fs.readFileSync(path.join(ROOT, 'samples/2026-11/품질/ECU_inspection_report.pdf')), Buffer.from(C.samplePdf())) === 0, 'samples/ PDF 가 예제 정의와 같다');
+
+/* ---- 로컬 스크립트 tools/folder-run.mjs 가 samples 를 처리한다 (PDF 포함) ---- */
+var tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'b261102-'));
+function run(extra) { return cp.execFileSync(process.execPath, [path.join(ROOT, 'tools/folder-run.mjs'), path.join(ROOT, 'samples')].concat(extra), { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }); }
+var sum = JSON.parse(run(['--out', path.join(tmp, 'out.xlsx'), '--processed', path.join(tmp, 'processed.json'), '--json']));
+eq([sum.files, sum.skipped], [8, 1], '스크립트: 8개 분류 · 메모 1개 건너뜀');
+eq(sum.groups.map(function (g) { return g.name + ' ' + g.files + '/' + g.kept + '/' + g.dropped; }), ['견적서 2/6/5', '거래명세서 2/6/2', '검사성적서 2/3/6'], '스크립트: 종류별 파일·뽑은 행·뺀 행');
+eq([sum.check, sum.unclassified], [['2026-11/기타/견적_명세_통합.xlsx'], ['2026-11/기타/회의록_정리.xlsx']], '스크립트: 확인 필요·미분류 경로');
+var pdfItem = sum.items.filter(function (i) { return /\.pdf$/.test(i.path); })[0];
+eq([pdfItem.type, pdfItem.kept, pdfItem.dropped], ['inspection', 1, 2], '스크립트: PDF 검사성적서도 읽어 NG 1행을 뽑는다(node 에서 pdf.js)');
+var owb = XLSX.read(fs.readFileSync(path.join(tmp, 'out.xlsx')), { type: 'buffer' });
+eq(owb.SheetNames, ['분류표', '견적서', '거래명세서', '검사성적서', '뺀 행', '확인할것', '건너뛴 파일'], '스크립트 결과 엑셀 시트가 웹과 같다');
+eq(XLSX.utils.sheet_to_json(owb.Sheets['검사성적서'], { header: 1 }).length, 4, '스크립트 결과: 검사성적서 3행 + 머리글');
+var again = JSON.parse(run(['--out', path.join(tmp, 'out2.xlsx'), '--processed', path.join(tmp, 'processed.json'), '--json']));
+eq([again.files, again.skipped], [0, 9], '--processed: 두 번째 실행은 이미 처리한 8개를 건너뛴다');
+var txt = run(['--out', path.join(tmp, 'out3.xlsx')]);
+ok(/확인 필요\t-\t7/.test(txt) && /건너뜀/.test(txt), '스크립트 콘솔 분류표(상태·종류·점수·근거)');
+var badR = path.join(tmp, 'bad.json'); fs.writeFileSync(badR, JSON.stringify(bad));
+var code = 0; try { run(['--rules', badR, '--out', path.join(tmp, 'o4.xlsx')]); } catch (e) { code = e.status; }
+eq(code, 2, '틀린 규칙 파일이면 스크립트가 멈춘다(결과를 만들지 않음)');
+fs.rmSync(tmp, { recursive: true, force: true });
+
+console.log('\nv1.0 규칙 ' + v10 + '개 · v1.1 폴더 분류 ' + (passed + failed - v10) + '개');
 console.log('\n규칙 통과 ' + passed + ' · 실패 ' + failed);
 process.exit(failed ? 1 : 0);

@@ -34,7 +34,7 @@ function makePdf() {
   return Buffer.from(out, 'latin1');
 }
 
-var passed = 0, failed = 0;
+var passed = 0, failed = 0, v10 = 0;
 function ok(c, label, d) { if (c) passed++; else { failed++; console.log('  X ' + label + (d ? '  ' + d : '')); } }
 srv.listen(0, async function () {
   var base = 'http://127.0.0.1:' + srv.address().port + '/';
@@ -91,9 +91,67 @@ srv.listen(0, async function () {
     ok(over <= 0, '360px 에서 가로 넘침 없음', over);
     await pg.goto(base + 'guide.html');
     ok(/짝짓기/.test(await pg.textContent('main')), '사용법 페이지');
+    v10 = passed + failed + 1;   // v1.0 화면 테스트(맨 끝 「페이지 오류 없음」 포함)
+    ok(/폴더 분류·추출/.test(await pg.textContent('main')), '사용법에 폴더 분류·Codex 절');
+
+    /* ===== v1.1 폴더 분류 ===== */
+    await pg.setViewportSize({ width: 1280, height: 900 });
+    await pg.goto(base + 'folder.html');
+    ok(await pg.$$eval('#fc-rules-sum tr', function (t) { return t.length; }) === 4, '폴더 분류: 기본 규칙 3종 요약');
+    await pg.click('#btn-fc-sample');
+    await pg.waitForSelector('.fc-group[data-group="inspection"] .fc-file', { timeout: 15000 });
+    function cnt(sel) { return pg.$$eval(sel, function (t) { return t.length; }); }
+    var gq = await cnt('.fc-group[data-group="quote"] .fc-file'), gs = await cnt('.fc-group[data-group="statement"] .fc-file'), gi = await cnt('.fc-group[data-group="inspection"] .fc-file');
+    ok(gq === 2 && gs === 2 && gi === 2, '예제 폴더 → 견적서 2 · 거래명세서 2 · 검사성적서 2(PDF 포함)', [gq, gs, gi].join('/'));
+    ok(await cnt('.fc-group[data-group="check"] .fc-file') === 1, '확인 필요 1');
+    ok(await cnt('.fc-group[data-group="none"] .fc-file') === 1, '미분류 1');
+    ok(/메모\.txt/.test(await pg.textContent('.fc-group[data-group="skipped"]')), '엑셀·PDF 가 아닌 파일은 건너뜀');
+    ok(/파일 이름 「견적」 \+4/.test(await pg.textContent('.fc-group[data-group="quote"]')), '분류 근거(어떤 규칙이 몇 점)');
+    ok(/예제폴더\/2026-10\/견적\//.test(await pg.textContent('.fc-group[data-group="quote"] .fc-dir')), '하위 폴더 경로 표시');
+    ok(await cnt('.fc-ext[data-type="quote"] tbody tr') === 6, '견적서 추출: 금액 ≥ 30만 6행');
+    ok(await cnt('.fc-ext[data-type="inspection"] tbody tr') === 3, '검사성적서 추출: 불합격·NG 3행(PDF 1행 포함)');
+    ok(/조건에 맞은 행/.test(await pg.textContent('.fc-ext[data-type="quote"]')) && /뺀 행 5개/.test(await pg.textContent('.fc-ext[data-type="quote"]')), '조건에 맞은 행 · 뺀 행 수');
+    ok(await cnt('.fc-ext[data-type="inspection"] .mk.merge') > 0, '추출 결과에 값 출처(병합 채움) 표시');
+    // 확인 필요 파일을 사람이 견적서로 고른다
+    await pg.selectOption('.fc-group[data-group="check"] select', 'quote');
+    ok(await cnt('.fc-group[data-group="quote"] .fc-file') === 3 && await cnt('.fc-ext[data-type="quote"] tbody tr') === 8, '확인 필요를 견적서로 고르면 묶음·추출에 들어간다');
+    ok(!(await pg.$('.fc-group[data-group="check"]')), '고른 뒤 확인 필요 묶음이 사라진다');
+    var dl3 = await Promise.all([pg.waitForEvent('download'), pg.click('#btn-fc-xlsx')]);
+    var XLSX = require('../lib/xlsx.full.min.js'), wbx = XLSX.read(fs.readFileSync(await dl3[0].path()), { type: 'buffer' });
+    ok(wbx.SheetNames.join(',') === '분류표,견적서,거래명세서,검사성적서,뺀 행,확인할것,건너뛴 파일', '엑셀: 분류표 + 종류별 시트', wbx.SheetNames.join(','));
+    ok(XLSX.utils.sheet_to_json(wbx.Sheets['견적서'], { header: 1 }).length === 9, '엑셀 견적서 시트 8행 + 머리글');
+    // 규칙 고치기
+    await pg.click('#s-fc-rules summary');
+    var rj = JSON.parse(await pg.inputValue('#fc-rules-json'));
+    rj.types[0].minScore = 20;
+    await pg.fill('#fc-rules-json', JSON.stringify(rj));
+    await pg.click('#btn-fc-rules-apply');
+    ok(/규칙을 적용했습니다/.test(await pg.textContent('#fc-rules-status')), '규칙 JSON 고쳐 적용');
+    ok(await cnt('.fc-group[data-group="quote"] .fc-file') === 1, '최소 점수를 올리면 다시 분류(사람이 고른 1개만 남음)');
+    await pg.fill('#fc-rules-json', '{ "types": [ { "id": "a" } ] }');
+    await pg.click('#btn-fc-rules-apply');
+    ok(/고칠 곳/.test(await pg.textContent('#fc-rules-status')), '틀린 규칙은 적용하지 않고 고칠 곳을 보여 준다');
+    await pg.click('#btn-fc-rules-reset');
+    ok(await cnt('.fc-group[data-group="quote"] .fc-file') === 3, '기본 규칙으로 되돌리기');
+    var dl4 = await Promise.all([pg.waitForEvent('download'), pg.click('#btn-fc-rules-dl')]);
+    ok(dl4[0].suggestedFilename() === 'doc-types.json', '규칙 JSON 내려받기');
+    // 실제 폴더 올리기 (samples/)
+    await pg.setInputFiles('#fc-folder', path.join(ROOT, 'samples'));
+    await pg.waitForFunction(function () { return /파일 8개/.test(document.getElementById('fc-status').textContent); }, null, { timeout: 15000 });
+    ok(/samples\/2026-10\/견적\//.test(await pg.textContent('.fc-group[data-group="quote"] .fc-dir')), '폴더 올리기: samples/ 하위 폴더 경로');
+    ok(await cnt('.fc-group[data-group="inspection"] .fc-file') === 2 && await cnt('.fc-group[data-group="check"] .fc-file') === 1, '폴더 올리기: 예제와 같은 분류(로컬 스크립트와 같은 규칙)');
+    // 첫 화면에서 바로 가기 링크
+    await pg.goto(base);
+    await pg.click('#go-folder-sample');
+    await pg.waitForSelector('.fc-group[data-group="quote"] .fc-file', { timeout: 15000 });
+    ok(/folder\.html#example$/.test(pg.url()), '첫 화면 「예제 폴더로 바로 보기」 → 폴더 분류 예제');
+    await pg.setViewportSize({ width: 360, height: 800 });
+    var over2 = await pg.evaluate(function () { return document.documentElement.scrollWidth - document.documentElement.clientWidth; });
+    ok(over2 <= 0, '폴더 분류 360px 에서 가로 넘침 없음', over2);
   } catch (e) { failed++; console.log('  X 예외: ' + e.message); }
   ok(!errs.length, '페이지 오류 없음', errs.join(' | '));
   await br.close(); srv.close();
+  console.log('\nv1.0 화면 ' + v10 + '개 · v1.1 폴더 분류 ' + (passed + failed - v10) + '개(사용법 절 포함)');
   console.log('\n화면 통과 ' + passed + ' · 실패 ' + failed);
   process.exit(failed ? 1 : 0);
 });
